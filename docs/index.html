@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schladming Skialp – 3D mapa trás</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #ffffff; --bg2: #f3f5f7; --fg: #1b1f24; --muted: #66707a; --line: #dde2e7; --accent: #0b7285;
+  --shadow: 0 2px 14px rgba(0,0,0,.18); --panel-w: 380px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #171a1e; --bg2: #22262b; --fg: #e9ecef; --muted: #9aa4ae; --line: #343a40; --accent: #3bc9db; --shadow: 0 2px 14px rgba(0,0,0,.6); }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font: 14px/1.4 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--fg); background: var(--bg); }
+#map { position: fixed; inset: 0; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+#panel { position: fixed; top: 0; left: 0; bottom: 0; width: var(--panel-w); background: var(--bg); box-shadow: var(--shadow); display: flex; flex-direction: column; z-index: 5; }
+#handle { display: none; }
+header { padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
+header h1 { font-size: 17px; margin: 0; }
+header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+#scroll { overflow-y: auto; flex: 1; padding: 10px 14px 20px; -webkit-overflow-scrolling: touch; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 6px; }
+details { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; background: var(--bg2); }
+details > summary { padding: 8px 10px; cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::after { content: "▾"; color: var(--muted); }
+details[open] > summary::after { content: "▴"; }
+details .body { padding: 0 10px 10px; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tile { background: var(--bg2); border-radius: 8px; padding: 7px 8px; }
+.tile b { display: block; font-size: 16px; }
+.tile span { color: var(--muted); font-size: 11px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 3px 9px 3px 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; user-select: none; }
+.chip.off { opacity: .4; }
+.chip i { width: 22px; height: 0; border-top: 4px solid; display: inline-block; }
+.chip i.dash { border-top-style: dashed; }
+.chip i.dot { border-top-style: dotted; }
+.row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.row label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.row input[type=range] { flex: 1; min-width: 0; }
+.row output { width: 54px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
+select, input[type=search] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; min-width: 0; flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 5px 10px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { .btn.primary { color: #06262c; } }
+
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; border-left: 5px solid; }
+.card:hover { background: var(--bg2); }
+.card .t { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.card .m { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.badge { font-size: 11px; border-radius: 4px; padding: 1px 6px; color: #fff; white-space: nowrap; font-weight: 600; align-self: flex-start; }
+.tag { font-size: 10.5px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--muted); }
+#more { color: var(--muted); font-size: 12px; text-align: center; padding: 6px; }
+
+#detail { display: none; }
+#detail .head { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+#detail h3 { margin: 0; font-size: 16px; flex: 1; }
+#chartbox { height: 170px; margin: 10px 0 4px; }
+.note { font-size: 12px; color: var(--muted); margin: 8px 0; }
+.warn { font-size: 11.5px; background: #fff3bf; color: #5c3c00; border-radius: 6px; padding: 6px 8px; margin: 8px 0 0; }
+@media (prefers-color-scheme: dark) { .warn { background: #3b2f00; color: #ffe066; } }
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 4px 0; }
+.bar span { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+.av { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
+.av:first-child { border-top: 0; }
+.av .lvl { width: 34px; height: 34px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 17px; flex: none; color: #111; }
+.av small { color: var(--muted); display: block; }
+table.wx { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+table.wx th { text-align: right; color: var(--muted); font-weight: 500; padding: 2px 4px; }
+table.wx th:first-child, table.wx td:first-child { text-align: left; }
+table.wx td { text-align: right; padding: 2px 4px; border-top: 1px solid var(--line); }
+table.wx tr.loc td { font-weight: 600; background: var(--bg); text-align: left; }
+
+#tools { position: fixed; top: 10px; right: 54px; z-index: 4; background: var(--bg); border-radius: 8px; box-shadow: var(--shadow); padding: 8px 10px; width: 216px; }
+#tools summary { font-weight: 600; cursor: pointer; }
+#tools label { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+#tools select { width: 100%; margin-top: 6px; }
+#slopeleg { margin-top: 6px; }
+.maplibregl-popup-content { background: var(--bg); color: var(--fg); padding: 7px 10px; border-radius: 6px; font-size: 12.5px; }
+.maplibregl-popup-tip { display: none; }
+.cursor { width: 14px; height: 14px; border-radius: 50%; background: #ffd43b; border: 3px solid #111; }
+
+@media (max-width: 760px) {
+  #panel { top: auto; width: 100%; height: 58vh; border-radius: 14px 14px 0 0; transition: transform .25s; }
+  #panel.min { transform: translateY(calc(58vh - 64px)); }
+  #handle { display: block; border: 0; background: none; padding: 8px 0 0; width: 100%; }
+  #handle::before { content: ""; display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto; }
+  header { padding-top: 4px; }
+  #tools { right: 54px; width: 190px; }
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<details id="tools">
+  <summary>Mapa a vrstvy</summary>
+  <select id="basemap" aria-label="Podklad">
+    <option value="terrain">Terén + popisy (basemap.at)</option>
+    <option value="ortho">Ortofoto + popisy</option>
+    <option value="std">Štandardná mapa</option>
+    <option value="otm">OpenTopoMap (vrstevnice)</option>
+  </select>
+  <label><input type="checkbox" id="t3d" checked> 3D terén</label>
+  <label><input type="checkbox" id="tslope"> Sklon svahu</label>
+  <div id="slopeleg" hidden>
+    <input type="range" id="slopeop" min="20" max="100" value="60" aria-label="Priehľadnosť sklonu" style="width:100%">
+    <div class="legend"><span><i style="background:#ffe066"></i>30–35°</span><span><i style="background:#ff922b"></i>35–40°</span><span><i style="background:#e03131"></i>40–45°</span><span><i style="background:#862e9c"></i>45°+</span></div>
+  </div>
+  <label><input type="checkbox" id="tlifts" checked> Lanovky a vleky</label>
+  <label><input type="checkbox" id="thuts" checked> Chaty</label>
+  <label><input type="checkbox" id="tpark" checked> Parkoviská pri trasách</label>
+  <label><input type="checkbox" id="ttips" checked> Tipy na ciele (bez trasy)</label>
+</details>
+
+<aside id="panel">
+  <button id="handle" aria-label="Zbaliť / rozbaliť panel"></button>
+  <header>
+    <h1>Schladming Skialp</h1>
+    <p id="sub">Načítavam trasy…</p>
+  </header>
+  <div id="scroll">
+    <div id="listview">
+      <details id="cond">
+        <summary>Aktuálne podmienky <span id="condsum" class="tag"></span></summary>
+        <div class="body">
+          <h2>Lavínová situácia</h2>
+          <div id="aval" class="note">Načítavam…</div>
+          <h2>Počasie a sneh (3 dni)</h2>
+          <div id="wx" class="note">Načítavam…</div>
+        </div>
+      </details>
+
+      <div class="tiles">
+        <div class="tile"><b id="s_n">–</b><span>trás</span></div>
+        <div class="tile"><b id="s_km">–</b><span>km spolu</span></div>
+        <div class="tile"><b id="s_t">–</b><span>skialp. túr</span></div>
+      </div>
+
+      <h2>Skialp</h2>
+      <div class="chips" id="chips_tour"></div>
+      <p class="note">Výstupy po zjazdovkách sú v strediskách povolené len po vyznačených trasách pri okraji zjazdovky a bývajú spoplatnené (Pistengeher ticket). Aktuálne trasy a pravidlá: <a href="https://www.schladming-dachstein.at/de/aktivitaeten/skitouren" target="_blank" rel="noopener">schladming-dachstein.at – Skitouren</a>.</p>
+      <h2>Zjazdovky</h2>
+      <div class="chips" id="chips_piste"></div>
+
+      <div class="row"><select id="area" aria-label="Oblasť"><option value="">Všetky oblasti</option></select>
+        <select id="sort" aria-label="Zoradenie">
+          <option value="gain">Podľa prevýšenia</option><option value="len">Podľa dĺžky</option>
+          <option value="diff">Podľa náročnosti</option><option value="slope">Podľa max. sklonu</option><option value="name">Podľa názvu</option>
+        </select></div>
+      <div class="row"><label for="fgain">Prevýšenie od</label><input type="range" id="fgain" min="0" max="1600" step="50" value="0"><output id="ogain">0 m</output></div>
+      <div class="row"><label for="fslope">Max. sklon do</label><input type="range" id="fslope" min="20" max="50" step="1" value="50"><output id="oslope">bez limitu</output></div>
+      <div class="row"><input type="search" id="q" placeholder="Hľadať podľa názvu…"><button class="btn" id="reset">Reset</button></div>
+
+      <h2 id="listtitle">Trasy</h2>
+      <div id="list"></div>
+      <div id="more"></div>
+      <p class="warn">Náročnosť a sklon sú orientačné, počítané z výškového modelu (cca 10 m) a dát OpenStreetMap. Nenahrádzajú lavínový bulletin, mapu, ani vlastné posúdenie v teréne.</p>
+      <p class="note" id="credits"></p>
+    </div>
+
+    <div id="detail">
+      <div class="head"><button class="btn" id="back">← Späť</button><h3 id="d_name"></h3></div>
+      <div id="d_badges" class="chips"></div>
+      <div class="tiles" style="margin-top:8px" id="d_tiles"></div>
+      <div id="chartbox"><canvas id="chart"></canvas></div>
+      <div class="legend"><span><i style="background:#74c0fc"></i>&lt; 25°</span><span><i style="background:#94d82d"></i>25–30°</span><span><i style="background:#ffd43b"></i>30–35°</span><span><i style="background:#ff922b"></i>35–40°</span><span><i style="background:#e03131"></i>40°+</span> (sklon terénu v mieste trasy)</div>
+      <h2>Podiel trasy podľa sklonu terénu</h2>
+      <div class="bar" id="d_bar"></div>
+      <div id="d_note" class="note"></div>
+      <div class="row"><button class="btn primary" id="d_fly">Ukázať v 3D</button><button class="btn" id="d_gpx">Stiahnuť GPX</button><a class="btn" id="d_osm" target="_blank" rel="noopener" style="text-decoration:none">OSM</a></div>
+      <p class="warn">Trasa je z OpenStreetMap – overte si ju v aktuálnej mape a sprievodcovi. Vo voľnom teréne vždy s lavínovou výbavou a po prečítaní bulletinu.</p>
+    </div>
+  </div>
+</aside>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const BM = 'https://mapsneu.wien.gv.at/basemap/';
+const DIFF = {
+  tp: {l: 'Po zjazdovke', c: '#0c8599', kind: 'tour', rank: 0, style: 'dot'},
+  t1: {l: 'Ľahká', c: '#2f9e44', kind: 'tour', rank: 1, style: 'dash'},
+  t2: {l: 'Stredná', c: '#f08c00', kind: 'tour', rank: 2, style: 'dash'},
+  t3: {l: 'Ťažká', c: '#d6336c', kind: 'tour', rank: 3, style: 'dash'},
+  t4: {l: 'Veľmi ťažká', c: '#7048e8', kind: 'tour', rank: 4, style: 'dash'},
+  easy: {l: 'Modrá', c: '#1c7ed6', kind: 'piste', rank: 1},
+  intermediate: {l: 'Červená', c: '#e03131', kind: 'piste', rank: 2},
+  advanced: {l: 'Čierna', c: '#16191d', kind: 'piste', rank: 3},
+  freeride: {l: 'Skiroute', c: '#a61e4d', kind: 'piste', rank: 4},
+  unknown: {l: 'Neurčená', c: '#868e96', kind: 'piste', rank: 0},
+};
+const KIND = {piste: 'Zjazdovka', tour_piste: 'Skialp po zjazdovke', tour: 'Skialp – voľný terén'};
+const SLOPE_BANDS = [[25, '#74c0fc'], [30, '#94d82d'], [35, '#ffd43b'], [40, '#ff922b'], [99, '#e03131']];
+const slopeColor = s => SLOPE_BANDS.find(b => s < b[0])[1];
+const fmt = (v, d = 0) => v == null ? '–' : v.toLocaleString('sk-SK', {maximumFractionDigits: d, minimumFractionDigits: d});
+const fmtTime = h => h == null ? '–' : `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')} h`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const isMobile = () => matchMedia('(max-width: 760px)').matches;
+
+// ---- slope layer: computed in the browser from the same elevation tiles as the 3D terrain
+maplibregl.addProtocol('slope', async (params, ac) => {
+  const [z, x, y] = params.url.slice(8).split('/').map(Number);
+  const r = await fetch(DEM_TILES.replace('{z}', z).replace('{x}', x).replace('{y}', y), {signal: ac.signal});
+  const bmp = await createImageBitmap(await r.blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+  const c = new OffscreenCanvas(256, 256), g = c.getContext('2d', {willReadFrequently: true});
+  g.drawImage(bmp, 0, 0);
+  const im = g.getImageData(0, 0, 256, 256), d = im.data, h = new Float32Array(65536);
+  for (let i = 0; i < 65536; i++) h[i] = d[4 * i] * 256 + d[4 * i + 1] + d[4 * i + 2] / 256 - 32768;
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + .5) / 2 ** z)));
+  const px = 40075016.686 * Math.cos(lat) / (2 ** z * 256);
+  for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+    const xm = Math.max(i - 1, 0), xp = Math.min(i + 1, 255), ym = Math.max(j - 1, 0), yp = Math.min(j + 1, 255);
+    const gx = (h[j * 256 + xp] - h[j * 256 + xm]) / ((xp - xm) * px), gy = (h[yp * 256 + i] - h[ym * 256 + i]) / ((yp - ym) * px);
+    const s = Math.atan(Math.hypot(gx, gy)) * 57.29578, o = 4 * (j * 256 + i);
+    let col = null;
+    if (s >= 45) col = [134, 46, 156]; else if (s >= 40) col = [224, 49, 49]; else if (s >= 35) col = [255, 146, 43]; else if (s >= 30) col = [255, 224, 102];
+    if (col) { d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255; } else d[o + 3] = 0;
+  }
+  g.putImageData(im, 0, 0);
+  return {data: await (await c.convertToBlob()).arrayBuffer()};
+});
+
+const raster = (tiles, attribution, maxzoom = 18) => ({type: 'raster', tiles: [tiles], tileSize: 256, maxzoom, attribution});
+const BMATTR = '© <a href="https://basemap.at">basemap.at</a>';
+const map = new maplibregl.Map({
+  container: 'map', center: [13.70, 47.40], zoom: 11, pitch: 50, bearing: 0, maxPitch: 80, hash: true,
+  maxBounds: [[12.9, 46.9], [14.6, 47.8]],
+  style: {version: 8,
+    sources: {
+      terrain: raster(BM + 'bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg', BMATTR, 17),
+      ortho: raster(BM + 'bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg', BMATTR),
+      std: raster(BM + 'geolandbasemap/normal/google3857/{z}/{y}/{x}.png', BMATTR),
+      overlay: raster(BM + 'bmapoverlay/normal/google3857/{z}/{y}/{x}.png', BMATTR),
+      otm: raster('https://a.tile.opentopomap.org/{z}/{x}/{y}.png', '© <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA), © OpenStreetMap', 17),
+      dem: {type: 'raster-dem', tiles: [DEM_TILES], tileSize: 256, maxzoom: 13, encoding: 'terrarium', attribution: 'Výšky: Mapzen/AWS Terrain Tiles'},
+      slope: {type: 'raster', tiles: ['slope://{z}/{x}/{y}'], tileSize: 256, minzoom: 9, maxzoom: 14},
+    },
+    layers: [
+      {id: 'bg', type: 'background', paint: {'background-color': '#dfe6ec'}},
+      {id: 'terrain', type: 'raster', source: 'terrain'},
+      {id: 'ortho', type: 'raster', source: 'ortho', layout: {visibility: 'none'}},
+      {id: 'std', type: 'raster', source: 'std', layout: {visibility: 'none'}},
+      {id: 'otm', type: 'raster', source: 'otm', layout: {visibility: 'none'}},
+      {id: 'slope', type: 'raster', source: 'slope', layout: {visibility: 'none'}, paint: {'raster-opacity': .6, 'raster-resampling': 'nearest'}},
+      {id: 'overlay', type: 'raster', source: 'overlay'},
+    ]},
+});
+if (!isMobile()) map.setPadding({left: 380});
+map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'top-right');
+map.addControl(new maplibregl.GeolocateControl({positionOptions: {enableHighAccuracy: true}, trackUserLocation: true}), 'top-right');
+map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
+
+let routes = [], byId = new Map(), visible = [], selected = null, chart = null, meta = {};
+const on = new Set(Object.keys(DIFF));
+const cursor = new maplibregl.Marker({element: Object.assign(document.createElement('div'), {className: 'cursor'})});
+const popup = new maplibregl.Popup({closeButton: false, closeOnClick: false, offset: 10});
+
+const colorExpr = ['match', ['get', 'diff'], ...Object.entries(DIFF).flatMap(([k, v]) => [k, v.c]), '#868e96'];
+const widthExpr = (k = 1) => ['interpolate', ['linear'], ['zoom'], 9, 2 * k, 12, 3 * k, 14, 4 * k, 17, 6.5 * k];
+
+async function init() {
+  const [rt, lifts, pois, m] = await Promise.all(['routes.geojson', 'lifts.geojson', 'pois.geojson', 'meta.json'].map(f => fetch('data/' + f).then(r => r.json())));
+  meta = m;
+  routes = rt.features.map(f => ({...f.properties, coords: f.geometry.coordinates}));
+  routes.forEach(r => byId.set(r.id, r));
+  rt.features.forEach(f => { delete f.properties.prof; });
+
+  map.setTerrain({source: 'dem', exaggeration: 1});
+  map.addSource('routes', {type: 'geojson', data: rt});
+  map.addSource('lifts', {type: 'geojson', data: lifts});
+  map.addSource('pois', {type: 'geojson', data: pois});
+  map.addSource('sel', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+
+  map.addLayer({id: 'lifts', type: 'line', source: 'lifts', paint: {'line-color': '#343a40', 'line-width': widthExpr(.45), 'line-opacity': .8}});
+  map.addLayer({id: 'sel-glow', type: 'line', source: 'sel', layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffd43b', 'line-width': widthExpr(3.2), 'line-opacity': .85}});
+  const casing = {'line-color': '#fff', 'line-width': widthExpr(1.6), 'line-opacity': .85};
+  const lay = {'line-cap': 'round', 'line-join': 'round'};
+  map.addLayer({id: 'r-piste-case', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'piste'], layout: lay, paint: casing});
+  map.addLayer({id: 'r-piste', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'piste'], layout: lay, paint: {'line-color': colorExpr, 'line-width': widthExpr()}});
+  map.addLayer({id: 'r-tour-case', type: 'line', source: 'routes', filter: ['!=', ['get', 'kind'], 'piste'], layout: lay, paint: casing});
+  map.addLayer({id: 'r-tp', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'tour_piste'], layout: {'line-join': 'round'}, paint: {'line-color': colorExpr, 'line-width': widthExpr(1.1), 'line-dasharray': [1, 1]}});
+  map.addLayer({id: 'r-tour', type: 'line', source: 'routes', filter: ['==', ['get', 'kind'], 'tour'], layout: {'line-join': 'round'}, paint: {'line-color': colorExpr, 'line-width': widthExpr(1.15), 'line-dasharray': [3, 1.2]}});
+  map.addLayer({id: 'r-hit', type: 'line', source: 'routes', paint: {'line-color': '#000', 'line-opacity': 0, 'line-width': 16}});
+  const poi = (id, t, col, r) => map.addLayer({id, type: 'circle', source: 'pois', filter: ['==', ['get', 't'], t], minzoom: 10,
+    paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, r * .6, 14, r], 'circle-color': col, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5}});
+  poi('park', 'parking', '#1971c2', 5); poi('huts', 'hut', '#9c36b5', 6); poi('tips', 'tip', '#f08c00', 7);
+  map.on('click', 'tips', e => { const p = e.features[0].properties;
+    new maplibregl.Popup({offset: 10}).setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(p.name)}</b> · ${esc(p.info)}<br>Známy skialpový cieľ – trasa nie je v dátach.<br>
+      <a href="https://duckduckgo.com/?q=${encodeURIComponent('Skitour ' + p.name + ' Schladming Dachstein')}" target="_blank" rel="noopener">Hľadať popis túry</a> · GPX vložte do priečinka <code>gpx/</code>`).addTo(map); });
+  RLAYERS = ['r-piste-case', 'r-piste', 'r-tour-case', 'r-tp', 'r-tour', 'r-hit'];
+  BASEF = Object.fromEntries(RLAYERS.map(l => [l, map.getFilter(l) || true]));
+
+  map.on('mousemove', 'r-hit', e => {
+    map.getCanvas().style.cursor = 'pointer';
+    const p = e.features[0].properties, d = DIFF[p.diff];
+    popup.setLngLat(e.lngLat).setHTML(`<b>${esc(p.name)}</b><br>${KIND[p.kind]} · ${d.l}${p.kind !== 'piste' ? ` · ↑ ${fmt(p.gain)} m` : ''}`).addTo(map);
+  });
+  map.on('mouseleave', 'r-hit', () => { map.getCanvas().style.cursor = ''; popup.remove(); });
+  map.on('click', 'r-hit', e => {
+    // prefer a tour over the piste lying under it
+    const f = e.features.find(f => f.properties.kind !== 'piste') || e.features[0];
+    select(f.properties.id, false);
+  });
+  for (const l of ['huts', 'park', 'lifts', 'tips']) {
+    map.on('mouseenter', l, e => { if (map.queryRenderedFeatures(e.point, {layers: ['r-hit']}).length) return;
+      const p = e.features[0].properties;
+      popup.setLngLat(e.lngLat).setHTML(`<b>${esc(p.name)}</b>${p.info ? '<br>' + esc(p.info) : ''}${p.t === 'tip' ? '<br>tip na skialpový cieľ (klikni)' : ''}`).addTo(map); });
+    map.on('mouseleave', l, () => popup.remove());
+  }
+
+  buildChips();
+  const areas = [...new Set(routes.map(r => r.area))].sort((a, b) => a.localeCompare(b, 'sk'));
+  $('area').insertAdjacentHTML('beforeend', areas.map(a => `<option>${esc(a)}</option>`).join(''));
+  $('sub').textContent = `${meta.bbox_label} · dáta OSM z ${meta.built}`;
+  $('credits').innerHTML = `Trasy, lanovky, chaty: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> prispievatelia. Podklad: basemap.at. Výšky: AWS Terrain Tiles. Lavíny: LWD Steiermark. Počasie: Open-Meteo.`;
+  apply();
+}
+let RLAYERS = [], BASEF = {};
+
+function buildChips() {
+  for (const [k, d] of Object.entries(DIFF)) {
+    if (!routes.some(r => r.diff === k)) { on.delete(k); continue; }
+    const el = document.createElement('button');
+    el.className = 'chip'; el.dataset.k = k;
+    el.innerHTML = `<i class="${d.style || ''}" style="border-color:${d.c}"></i>${d.l}`;
+    el.onclick = () => { on.has(k) ? on.delete(k) : on.add(k); el.classList.toggle('off', !on.has(k)); apply(); };
+    $(d.kind === 'tour' ? 'chips_tour' : 'chips_piste').append(el);
+  }
+  const only = (label, kind) => {
+    const b = document.createElement('button'); b.className = 'chip'; b.style.paddingLeft = '9px'; b.textContent = label;
+    b.onclick = () => { on.clear(); for (const [k, d] of Object.entries(DIFF)) if (d.kind === kind && routes.some(r => r.diff === k)) on.add(k);
+      document.querySelectorAll('.chip[data-k]').forEach(c => c.classList.toggle('off', !on.has(c.dataset.k))); apply(); };
+    return b;
+  };
+  $('chips_tour').append(only('len skialp', 'tour')); $('chips_piste').append(only('len zjazdovky', 'piste'));
+}
+
+function apply() {
+  const g = +$('fgain').value, s = +$('fslope').value, a = $('area').value, q = $('q').value.trim().toLowerCase();
+  $('ogain').textContent = g + ' m'; $('oslope').textContent = s >= 50 ? 'bez limitu' : s + '°';
+  visible = routes.filter(r => on.has(r.diff) && r.gain >= g && (s >= 50 || r.slope_max <= s) && (!a || r.area === a) && (!q || r.name.toLowerCase().includes(q)));
+  const ids = visible.map(r => r.id);
+  for (const l of RLAYERS) map.setFilter(l, ['all', BASEF[l], ['in', ['get', 'id'], ['literal', ids]]]);
+  const key = $('sort').value;
+  const cmp = {gain: (x, y) => y.gain - x.gain, len: (x, y) => y.len_km - x.len_km, slope: (x, y) => y.slope_max - x.slope_max,
+    name: (x, y) => x.name.localeCompare(y.name, 'sk'), diff: (x, y) => DIFF[y.diff].rank - DIFF[x.diff].rank || y.gain - x.gain}[key];
+  // tours first: they are what the map is for; pistes follow
+  visible.sort((x, y) => (x.kind === 'piste') - (y.kind === 'piste') || cmp(x, y));
+  $('s_n').textContent = fmt(visible.length);
+  $('s_km').textContent = fmt(visible.reduce((t, r) => t + r.len_km, 0));
+  $('s_t').textContent = fmt(visible.filter(r => r.kind !== 'piste').length);
+  const MAX = 150;
+  $('list').innerHTML = visible.slice(0, MAX).map(card).join('') || '<p class="note">Žiadna trasa nevyhovuje filtrom.</p>';
+  $('more').textContent = visible.length > MAX ? `… a ďalších ${visible.length - MAX}. Spresnite filter.` : '';
+}
+const card = r => {
+  const d = DIFF[r.diff];
+  return `<div class="card" style="border-left-color:${d.c}" data-id="${r.id}">
+    <div class="t"><span>${esc(r.name)}</span><span class="badge" style="background:${d.c}">${d.l}</span></div>
+    <div class="m">${r.kind === 'piste' ? '↓' : '↑'} ${fmt(r.gain)} m · ${fmt(r.len_km, 1)} km${r.kind !== 'piste' ? ' · ' + fmtTime(r.time_h) : ''} · max ${fmt(r.slope_max)}° · ${esc(r.area)}</div></div>`;
+};
+$('list').onclick = e => { const c = e.target.closest('.card'); if (c) select(+c.dataset.id, true); };
+$('list').onmouseover = e => { const c = e.target.closest('.card'); if (c) highlight(byId.get(+c.dataset.id)); };
+$('list').onmouseleave = () => highlight(selected);
+
+function highlight(r) {
+  map.getSource('sel')?.setData({type: 'FeatureCollection', features: r ? [{type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: r.coords}}] : []});
+}
+function bearing(a, b) {
+  const y = (b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), x = b[1] - a[1];
+  return Math.atan2(y, x) * 180 / Math.PI;
+}
+function fly(r) {
+  const b = new maplibregl.LngLatBounds(); r.coords.forEach(c => b.extend(c));
+  const up = r.kind === 'piste' ? bearing(r.coords.at(-1), r.coords[0]) : bearing(r.coords[0], r.coords.at(-1));
+  const pad = isMobile() ? {top: 60, bottom: innerHeight * .6, left: 30, right: 30} : {top: 80, bottom: 80, left: 440, right: 80};
+  map.fitBounds(b, {padding: pad, pitch: $('t3d').checked ? 58 : 0, bearing: $('t3d').checked ? up : 0, maxZoom: 15, duration: 1600});
+}
+
+function select(id, doFly) {
+  const r = selected = byId.get(id); if (!r) return;
+  const d = DIFF[r.diff], tour = r.kind !== 'piste';
+  $('listview').style.display = 'none'; $('detail').style.display = 'block'; $('scroll').scrollTop = 0; $('panel').classList.remove('min');
+  $('d_name').textContent = r.name;
+  $('d_badges').innerHTML = `<span class="badge" style="background:${d.c}">${d.l}</span><span class="tag">${KIND[r.kind]}</span><span class="tag">${esc(r.area)}</span>` +
+    (r.diff_src === 'odhad' ? '<span class="tag" title="V OSM chýba údaj o náročnosti – odhad z max. sklonu a výšky">náročnosť: odhad</span>' : '<span class="tag">náročnosť: OSM</span>');
+  const t = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+  $('d_tiles').innerHTML = t(fmt(r.len_km, 1) + ' km', 'dĺžka') + t((tour ? '↑ ' : '↓ ') + fmt(r.gain) + ' m', tour ? 'prevýšenie' : 'klesanie') +
+    t(tour ? fmtTime(r.time_h) : fmt(r.loss) + ' m', tour ? 'čas výstupu (odhad)' : 'protistúpanie') +
+    t(`${fmt(r.ele_min)}–${fmt(r.ele_max)}`, 'm n. m.') + t(fmt(r.slope_max) + '°', 'max. sklon terénu') + t(r.aspect, 'prevládajúca expozícia');
+  const p = r.prof, n = p.length, share = SLOPE_BANDS.map(() => 0);
+  p.forEach(q => share[SLOPE_BANDS.findIndex(b => q[2] < b[0])]++);
+  $('d_bar').innerHTML = share.map((c, i) => `<span style="width:${100 * c / n}%;background:${SLOPE_BANDS[i][1]}" title="${Math.round(100 * c / n)} %"></span>`).join('');
+  const steep = Math.round(100 * (share[2] + share[3] + share[4]) / n);
+  $('d_note').innerHTML = (tour ? `Terén strmší ako 30° tvorí <b>${steep} %</b> trasy. ` : '') + (r.note ? esc(r.note) : '') +
+    (r.kind === 'tour_piste' ? ' Výstup po zjazdovke: choďte po okraji, rešpektujte značenie a uzávery (úprava rolbami, lavínové odstrely) a aktuálne pravidlá strediska.' : '');
+  $('d_osm').href = r.osm; $('d_fly').onclick = () => fly(r); $('d_gpx').onclick = () => gpx(r);
+  drawChart(r); highlight(r);
+  if (doFly) fly(r);
+}
+$('back').onclick = () => { selected = null; highlight(null); cursor.remove(); $('detail').style.display = 'none'; $('listview').style.display = 'block'; };
+
+function drawChart(r) {
+  if (chart) chart.destroy();
+  const p = r.prof, css = getComputedStyle(document.documentElement), fg = css.getPropertyValue('--muted'), grid = css.getPropertyValue('--line');
+  chart = new Chart($('chart'), {type: 'line',
+    data: {datasets: [{data: p.map(q => ({x: q[0] / 1000, y: q[1]})), pointRadius: 0, borderWidth: 3, fill: true, backgroundColor: 'rgba(134,142,150,.15)',
+      segment: {borderColor: c => slopeColor(p[c.p1DataIndex][2])}}]},
+    options: {animation: false, maintainAspectRatio: false, parsing: false, interaction: {mode: 'index', intersect: false},
+      onHover: (evt, _, ch) => { const el = ch.getElementsAtEventForMode(evt, 'index', {intersect: false}, false);
+        if (el.length) cursor.setLngLat(r.coords[el[0].index]).addTo(map); },
+      plugins: {legend: {display: false}, tooltip: {displayColors: false, callbacks: {title: it => fmt(it[0].parsed.x, 2) + ' km',
+        label: it => `${fmt(it.parsed.y)} m n. m. · terén ${fmt(p[it.dataIndex][2])}°`}}},
+      scales: {x: {type: 'linear', max: p.at(-1)[0] / 1000, ticks: {color: fg}, grid: {color: grid}, title: {display: true, text: 'km', color: fg}},
+        y: {ticks: {color: fg}, grid: {color: grid}}}}});
+}
+$('chart').addEventListener('mouseleave', () => cursor.remove());
+
+function gpx(r) {
+  const pts = r.coords.map((c, i) => `<trkpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"><ele>${r.prof[i][1].toFixed(0)}</ele></trkpt>`).join('');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Schladming Skialp" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(r.name)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
+  const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([xml], {type: 'application/gpx+xml'})), download: r.name.replace(/[^\p{L}\p{N}]+/gu, '_') + '.gpx'});
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ---- controls
+for (const id of ['fgain', 'fslope', 'q', 'area', 'sort']) $(id).addEventListener('input', apply);
+$('reset').onclick = () => { $('fgain').value = 0; $('fslope').value = 50; $('q').value = ''; $('area').value = '';
+  Object.keys(DIFF).forEach(k => routes.some(r => r.diff === k) && on.add(k)); document.querySelectorAll('.chip[data-k]').forEach(c => c.classList.remove('off')); apply(); };
+$('basemap').onchange = e => { const v = e.target.value;
+  for (const l of ['terrain', 'ortho', 'std', 'otm']) map.setLayoutProperty(l, 'visibility', l === v ? 'visible' : 'none');
+  map.setLayoutProperty('overlay', 'visibility', v === 'terrain' || v === 'ortho' ? 'visible' : 'none'); };
+$('t3d').onchange = e => { map.setTerrain(e.target.checked ? {source: 'dem', exaggeration: 1} : null); map.easeTo({pitch: e.target.checked ? 55 : 0, bearing: e.target.checked ? map.getBearing() : 0}); };
+$('tslope').onchange = e => { map.setLayoutProperty('slope', 'visibility', e.target.checked ? 'visible' : 'none'); $('slopeleg').hidden = !e.target.checked; };
+$('slopeop').oninput = e => map.setPaintProperty('slope', 'raster-opacity', e.target.value / 100);
+const tog = (id, layer) => $(id).onchange = e => map.setLayoutProperty(layer, 'visibility', e.target.checked ? 'visible' : 'none');
+tog('tlifts', 'lifts'); tog('thuts', 'huts'); tog('tpark', 'park'); tog('ttips', 'tips');
+$('handle').onclick = () => $('panel').classList.toggle('min');
+if (!isMobile()) $('tools').open = true;
+
+// ---- current conditions
+const AV_REG = {'AT-06-04-01': 'Schladminger Tauern – sever', 'AT-06-04-02': 'Schladminger Tauern – juh', 'AT-06-01': 'Dachstein'};
+const AV_LVL = {low: [1, 'mierne', '#ccff66'], moderate: [2, 'zvýšené', '#ffff00'], considerable: [3, 'značné', '#ff9900'], high: [4, 'veľké', '#ff0000'], very_high: [5, 'veľmi veľké', '#a50026']};
+const AV_PROB = {new_snow: 'nový sneh', wind_slab: 'snehové dosky (vietor)', persistent_weak_layers: 'trvalé slabé vrstvy', wet_snow: 'mokrý sneh', gliding_snow: 'kĺzavý sneh', cornices: 'preveje', no_distinct_avalanche_problem: 'bez výrazného problému', favourable_situation: 'priaznivá situácia'};
+async function loadAvalanche() {
+  const iso = d => d.toLocaleDateString('sv-SE', {timeZone: 'Europe/Vienna'});
+  const now = new Date(), days = [1, 0, -1, -2].map(o => iso(new Date(now.getTime() + o * 864e5)));
+  const link = '<a href="https://www.lawine-steiermark.at" target="_blank" rel="noopener">lawine-steiermark.at</a>';
+  for (const day of days) {
+    let j; try { const r = await fetch(`https://static.avalanche.report/eaws_bulletins/${day}/${day}-AT-06.json`); if (!r.ok) continue; j = await r.json(); } catch (e) { continue; }
+    const rows = [], seen = new Set(); let worst = 0;
+    for (const b of j.bulletins || []) {
+      const regs = (b.regions || []).filter(x => AV_REG[x.regionID]).map(x => AV_REG[x.regionID]);
+      if (!regs.length || seen.has(b.bulletinID)) continue; seen.add(b.bulletinID);
+      const lv = (b.dangerRatings || []).map(x => AV_LVL[x.mainValue]).filter(Boolean).sort((a, c) => c[0] - a[0])[0] || [0, 'neurčené', '#ccc'];
+      worst = Math.max(worst, lv[0]);
+      const probs = (b.avalancheProblems || []).map(p => `${AV_PROB[p.problemType] || p.problemType}${p.aspects ? ' (' + p.aspects.join(', ') + ')' : ''}${p.elevation?.lowerBound ? ' nad ' + p.elevation.lowerBound + ' m' : ''}${p.elevation?.upperBound ? ' pod ' + p.elevation.upperBound + ' m' : ''}`);
+      rows.push(`<div class="av"><div class="lvl" style="background:${lv[2]}">${lv[0] || '?'}</div><div><b>${regs.join(', ')}</b> – ${lv[1]} nebezpečenstvo
+        <small>${probs.length ? 'Problémy: ' + esc(probs.join('; ')) : ''}</small><small>${esc(b.avalancheActivity?.highlights || '')}</small></div></div>`);
+    }
+    if (rows.length) { $('aval').innerHTML = rows.join('') + `<p class="note">Platí pre ${day}. Plný bulletin: ${link}</p>`; $('condsum').textContent = `lavíny: stupeň ${worst}`; return; }
+  }
+  $('aval').innerHTML = `Bulletin pre Štajersko dnes nie je zverejnený (mimo sezóny vychádza nepravidelne). Skontrolujte ${link}.`;
+  $('condsum').textContent = 'bez bulletinu';
+}
+const WX = [['Schladming – údolie', 47.394, 13.687, 745], ['Planai – vrchol', 47.367, 13.722, 1900], ['Dachstein – ľadovec', 47.468, 13.625, 2700]];
+async function loadWeather() {
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${WX.map(w => w[1])}&longitude=${WX.map(w => w[2])}&elevation=${WX.map(w => w[3])}` +
+      '&daily=snowfall_sum,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&current=snow_depth,temperature_2m&timezone=Europe%2FVienna&forecast_days=3';
+    const j = await (await fetch(u)).json(), day = s => new Date(s).toLocaleDateString('sk-SK', {weekday: 'short', day: 'numeric', month: 'numeric'});
+    let h = '<table class="wx"><tr><th></th><th>nový sneh</th><th>teplota</th><th>vietor max</th></tr>';
+    j.forEach((loc, i) => { const d = loc.daily;
+      h += `<tr class="loc"><td colspan="4">${WX[i][0]} (${WX[i][3]} m) · teraz ${fmt(loc.current.temperature_2m)} °C, sneh ${fmt(loc.current.snow_depth * 100)} cm</td></tr>`;
+      d.time.forEach((t, k) => h += `<tr><td>${day(t)}</td><td>${fmt(d.snowfall_sum[k])} cm</td><td>${fmt(d.temperature_2m_min[k])} / ${fmt(d.temperature_2m_max[k])} °C</td><td>${fmt(d.wind_speed_10m_max[k])} km/h</td></tr>`); });
+    $('wx').innerHTML = h + '</table><p class="note">Výška snehu je modelový odhad (Open-Meteo), nie meranie.</p>';
+  } catch (e) { $('wx').textContent = 'Počasie sa nepodarilo načítať.'; }
+}
+
+map.on('load', () => init().catch(e => { $('sub').textContent = 'Chyba pri načítaní dát: ' + e.message; console.error(e); }));
+loadAvalanche(); loadWeather();
+</script>
+</body>
+</html>
